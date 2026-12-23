@@ -646,24 +646,34 @@
     const model = getActiveModel(cfg);
 
     if (cfg.provider === "gemini") {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+      const isVertexExpress = cfg.apiKey.startsWith("AQ.");
+      const url = isVertexExpress
+        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`
+        : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+
       const contents = conversation.map((msg) => ({
         role: msg.role === "assistant" ? "model" : "user",
         parts: [{ text: msg.content }]
       }));
 
+      const payload = {
+        contents,
+        generationConfig: {
+          temperature: 0.4,
+          maxOutputTokens: 2048
+        }
+      };
+      if (isVertexExpress) {
+        payload.systemInstruction = { parts: [{ text: SYSTEM_PROMPT }] };
+      } else {
+        payload.system_instruction = { parts: [{ text: SYSTEM_PROMPT }] };
+      }
+
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal,
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents,
-          generationConfig: {
-            temperature: 0.4,
-            maxOutputTokens: 2048
-          }
-        })
+        body: JSON.stringify(payload)
       });
 
       const data = await res.json().catch(() => ({}));

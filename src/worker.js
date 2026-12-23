@@ -22,7 +22,7 @@ function resolveServerProvider(env) {
   const explicitProvider = (env.AI_PROVIDER || "").trim().toLowerCase();
 
   const candidates = [
-    { provider: "gemini", key: env.GEMINI_API_KEY },
+    { provider: "gemini", key: env.GEMINI_API_KEY || env.VERTEX_API_KEY },
     { provider: "openai", key: env.OPENAI_API_KEY },
     { provider: "groq", key: env.GROQ_API_KEY },
     { provider: "openrouter", key: env.OPENROUTER_API_KEY }
@@ -71,23 +71,33 @@ function jsonResponse(payload, status = 200) {
 
 async function callProvider(cfg, messages, origin) {
   if (cfg.provider === "gemini") {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+    const isVertexExpress = cfg.apiKey.startsWith("AQ.");
+    const url = isVertexExpress
+      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`
+      : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+
     const contents = messages.map((msg) => ({
       role: msg.role === "assistant" ? "model" : "user",
       parts: [{ text: String(msg.content || "") }]
     }));
 
+    const payload = {
+      contents,
+      generationConfig: {
+        temperature: 0.4,
+        maxOutputTokens: 2048
+      }
+    };
+    if (isVertexExpress) {
+      payload.systemInstruction = { parts: [{ text: SYSTEM_PROMPT }] };
+    } else {
+      payload.system_instruction = { parts: [{ text: SYSTEM_PROMPT }] };
+    }
+
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents,
-        generationConfig: {
-          temperature: 0.4,
-          maxOutputTokens: 2048
-        }
-      })
+      body: JSON.stringify(payload)
     });
 
     const data = await res.json().catch(() => ({}));

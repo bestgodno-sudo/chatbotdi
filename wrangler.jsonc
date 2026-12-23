@@ -1,5 +1,5 @@
 {
-  "name": "it-helpdesk-chatbot",
+  "name": "chatbotdi",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-23",
   "assets": {

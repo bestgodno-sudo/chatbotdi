@@ -18,9 +18,9 @@
       helpLabel: "รับ Gemini API Key ฟรี ↗",
       placeholder: "วาง Gemini API Key (เช่น AIzaSy...)",
       models: [
-        { id: "gemini-2.5-flash", label: "gemini-2.5-flash (แนะนำ — เร็วและฉลาด)" },
-        { id: "gemini-2.0-flash", label: "gemini-2.0-flash (เร็ว)" },
-        { id: "gemini-2.5-pro", label: "gemini-2.5-pro (วิเคราะห์เชิงลึก)" },
+        { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (แนะนำ — เร็วและใหม่ล่าสุด)" },
+        { id: "gemini-3.5-flash", label: "gemini-3.5-flash" },
+        { id: "gemini-2.5-flash", label: "gemini-2.5-flash (รุ่นเก่า)" },
         { id: "__custom__", label: "กำหนดชื่อโมเดลเอง..." }
       ]
     },
@@ -157,7 +157,7 @@
         return {
           provider: parsed.provider || "gemini",
           apiKey: parsed.apiKey || "",
-          model: parsed.model || "gemini-2.5-flash",
+          model: parsed.model || "gemini-3.5-flash-lite",
           customModel: parsed.customModel || "",
           customEndpoint: parsed.customEndpoint || ""
         };
@@ -166,7 +166,7 @@
     return {
       provider: "gemini",
       apiKey: "",
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       customModel: "",
       customEndpoint: ""
     };

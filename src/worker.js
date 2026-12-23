@@ -6,7 +6,7 @@ const SYSTEM_PROMPT = `คุณคือ "IT Helpdesk Assistant" ผู้ช�
 4. เตือนผู้ใช้หากมีการพิมพ์ข้อมูลอ่อนไหว เช่น รหัสผ่าน หรือข้อมูลลับขององค์กร`;
 
 const DEFAULT_MODELS = {
-  gemini: "gemini-2.5-flash",
+  gemini: "gemini-3.5-flash-lite",
   openai: "gpt-4o-mini",
   groq: "llama-3.3-70b-versatile",
   openrouter: "google/gemini-2.0-flash-001"
@@ -47,7 +47,7 @@ function resolveServerProvider(env) {
   }
 
   const provider = picked.provider;
-  const model = (env.AI_MODEL || "").trim() || DEFAULT_MODELS[provider] || "gemini-2.5-flash";
+  const model = (env.AI_MODEL || "").trim() || DEFAULT_MODELS[provider] || "gemini-3.5-flash-lite";
   const endpoint = (env.AI_ENDPOINT || "").trim() || OPENAI_ENDPOINTS[provider] || "";
 
   return {

@@ -646,35 +646,42 @@
     const model = getActiveModel(cfg);
 
     if (cfg.provider === "gemini") {
-      const isVertexExpress = cfg.apiKey.startsWith("AQ.");
-      const url = isVertexExpress
-        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`
-        : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
-
       const contents = conversation.map((msg) => ({
         role: msg.role === "assistant" ? "model" : "user",
         parts: [{ text: msg.content }]
       }));
 
-      const payload = {
-        contents,
-        generationConfig: {
-          temperature: 0.4,
-          maxOutputTokens: 2048
-        }
-      };
-      if (isVertexExpress) {
-        payload.systemInstruction = { parts: [{ text: SYSTEM_PROMPT }] };
-      } else {
-        payload.system_instruction = { parts: [{ text: SYSTEM_PROMPT }] };
-      }
-
-      const res = await fetch(url, {
+      const aiStudioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+      let res = await fetch(aiStudioUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal,
-        body: JSON.stringify(payload)
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents,
+          generationConfig: {
+            temperature: 0.4,
+            maxOutputTokens: 2048
+          }
+        })
       });
+
+      if (!res.ok && cfg.apiKey.startsWith("AQ.") && (res.status === 401 || res.status === 403)) {
+        const vertexUrl = `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+        res = await fetch(vertexUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal,
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+            contents,
+            generationConfig: {
+              temperature: 0.4,
+              maxOutputTokens: 2048
+            }
+          })
+        });
+      }
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

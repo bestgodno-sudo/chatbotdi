@@ -71,34 +71,43 @@ function jsonResponse(payload, status = 200) {
 
 async function callProvider(cfg, messages, origin) {
   if (cfg.provider === "gemini") {
-    const isVertexExpress = cfg.apiKey.startsWith("AQ.");
-    const url = isVertexExpress
-      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`
-      : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
-
     const contents = messages.map((msg) => ({
       role: msg.role === "assistant" ? "model" : "user",
       parts: [{ text: String(msg.content || "") }]
     }));
 
-    const payload = {
+    const aiStudioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+    const aiStudioPayload = {
+      system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents,
       generationConfig: {
         temperature: 0.4,
         maxOutputTokens: 2048
       }
     };
-    if (isVertexExpress) {
-      payload.systemInstruction = { parts: [{ text: SYSTEM_PROMPT }] };
-    } else {
-      payload.system_instruction = { parts: [{ text: SYSTEM_PROMPT }] };
-    }
 
-    const res = await fetch(url, {
+    let res = await fetch(aiStudioUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(aiStudioPayload)
     });
+
+    // If an AQ. key is Vertex AI Express-only and rejected by AI Studio, fall back to Vertex Express
+    if (!res.ok && cfg.apiKey.startsWith("AQ.") && (res.status === 401 || res.status === 403)) {
+      const vertexUrl = `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+      res = await fetch(vertexUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents,
+          generationConfig: {
+            temperature: 0.4,
+            maxOutputTokens: 2048
+          }
+        })
+      });
+    }
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {

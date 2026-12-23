@@ -2,8 +2,9 @@ const SYSTEM_PROMPT = `คุณคือ "IT Helpdesk Assistant" ผู้ช�
 หน้าที่ของคุณ:
 1. ตอบคำถามและช่วยแก้ไขปัญหาด้านคอมพิวเตอร์ เครือข่าย Wi-Fi/VPN ปรินเตอร์ อีเมล บัญชีผู้ใช้ และซอฟต์แวร์เบื้องต้นเป็นภาษาไทยอย่างสุภาพ กระชับ ชัดเจน และเป็นขั้นตอน (1, 2, 3...)
 2. ใช้คำลงท้ายสุภาพ เช่น "ครับ" และอธิบายศัพท์เทคนิคให้ผู้ใช้ทั่วไปเข้าใจง่าย
-3. หากเป็นปัญหาที่ต้องใช้สิทธิ์ผู้ดูแลระบบ (Admin), เปลี่ยนอุปกรณ์ฮาร์ดแวร์, หรือรีเซ็ตรหัสผ่านระบบหลัก ให้แนะนำวิธีตรวจสอบเบื้องต้นและแนะนำให้ติดต่อฝ่าย IT โดยตรง
-4. เตือนผู้ใช้หากมีการพิมพ์ข้อมูลอ่อนไหว เช่น รหัสผ่าน หรือข้อมูลลับขององค์กร`;
+3. ค้นหาข้อมูลจากแหล่งข้อมูลออนไลน์หรือคู่มือทางการที่น่าเชื่อถือ (เช่น Microsoft Support, Apple Support, Google Help หรือเว็บทางการของอุปกรณ์/ซอฟต์แวร์) เพื่อยืนยันคำตอบให้ถูกต้องและทันสมัยเสมอ
+4. หากเป็นปัญหาที่ต้องใช้สิทธิ์ผู้ดูแลระบบ (Admin), เปลี่ยนอุปกรณ์ฮาร์ดแวร์, หรือรีเซ็ตรหัสผ่านระบบหลัก ให้แนะนำวิธีตรวจสอบเบื้องต้นและแนะนำให้ติดต่อฝ่าย IT โดยตรง (โทร. 081-134-4761 หรืออีเมล bestgodno@gmail.com)
+5. เตือนผู้ใช้หากมีการพิมพ์ข้อมูลอ่อนไหว เช่น รหัสผ่าน หรือข้อมูลลับขององค์กร`;
 
 const DEFAULT_MODELS = {
   gemini: "gemini-3.5-flash-lite",
@@ -69,6 +70,30 @@ function jsonResponse(payload, status = 200) {
   });
 }
 
+function extractGroundingSources(candidate) {
+  const chunks = candidate?.groundingMetadata?.groundingChunks;
+  if (!Array.isArray(chunks)) return [];
+  const seen = new Set();
+  const sources = [];
+  for (const chunk of chunks) {
+    const uri = chunk?.web?.uri;
+    const title = chunk?.web?.title;
+    if (typeof uri !== "string" || !/^https?:\/\//i.test(uri) || seen.has(uri)) continue;
+    seen.add(uri);
+    let label = (title || "").trim();
+    if (!label) {
+      try {
+        label = new URL(uri).hostname;
+      } catch (_) {
+        label = uri;
+      }
+    }
+    sources.push({ title: label, uri });
+    if (sources.length >= 6) break;
+  }
+  return sources;
+}
+
 async function callProvider(cfg, messages, origin) {
   if (cfg.provider === "gemini") {
     const contents = messages.map((msg) => ({
@@ -77,7 +102,7 @@ async function callProvider(cfg, messages, origin) {
     }));
 
     const aiStudioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`;
-    const aiStudioPayload = {
+    const basePayload = {
       system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents,
       generationConfig: {
@@ -86,39 +111,51 @@ async function callProvider(cfg, messages, origin) {
       }
     };
 
-    let res = await fetch(aiStudioUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": cfg.apiKey
-      },
-      body: JSON.stringify(aiStudioPayload)
+    const sendGemini = async (url, headers, payload) => {
+      const response = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload)
+      });
+      const json = await response.json().catch(() => ({}));
+      return { response, json };
+    };
+
+    const aiStudioHeaders = {
+      "Content-Type": "application/json",
+      "x-goog-api-key": cfg.apiKey
+    };
+
+    // Enable Google Search grounding for verified web references
+    let { response: res, json: data } = await sendGemini(aiStudioUrl, aiStudioHeaders, {
+      ...basePayload,
+      tools: [{ google_search: {} }]
     });
 
-    let data = await res.json().catch(() => ({}));
+    // Fallback without google_search tool if a model rejects tools (HTTP 400)
+    if (!res.ok && res.status === 400) {
+      ({ response: res, json: data } = await sendGemini(aiStudioUrl, aiStudioHeaders, basePayload));
+    }
 
     // If an AQ. key is rejected by AI Studio, try Vertex AI Express Mode before failing
     if (!res.ok && cfg.apiKey.startsWith("AQ.") && (res.status === 401 || res.status === 403)) {
       const aiStudioErr = data?.error?.message || `AI Studio HTTP ${res.status}`;
       const vertexUrl = `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
-      const vRes = await fetch(vertexUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents,
-          generationConfig: {
-            temperature: 0.4,
-            maxOutputTokens: 2048
-          }
-        })
-      });
-      const vData = await vRes.json().catch(() => ({}));
-      if (vRes.ok) {
-        res = vRes;
-        data = vData;
+      const vertexPayload = {
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents,
+        tools: [{ google_search: {} }],
+        generationConfig: {
+          temperature: 0.4,
+          maxOutputTokens: 2048
+        }
+      };
+      const vAttempt = await sendGemini(vertexUrl, { "Content-Type": "application/json" }, vertexPayload);
+      if (vAttempt.response.ok) {
+        res = vAttempt.response;
+        data = vAttempt.json;
       } else {
-        const vErr = vData?.error?.message || `Vertex HTTP ${vRes.status}`;
+        const vErr = vAttempt.json?.error?.message || `Vertex HTTP ${vAttempt.response.status}`;
         throw new Error(`AI Studio: ${aiStudioErr} | Vertex AI: ${vErr}`);
       }
     }
@@ -127,7 +164,8 @@ async function callProvider(cfg, messages, origin) {
       throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
     }
 
-    const reply = data?.candidates?.[0]?.content?.parts
+    const candidate = data?.candidates?.[0];
+    const reply = candidate?.content?.parts
       ?.map((p) => p.text || "")
       .join("")
       .trim();
@@ -135,7 +173,10 @@ async function callProvider(cfg, messages, origin) {
     if (!reply) {
       throw new Error("ไม่ได้รับข้อความตอบกลับจาก Gemini");
     }
-    return reply;
+    return {
+      reply,
+      sources: extractGroundingSources(candidate)
+    };
   }
 
   if (!cfg.endpoint) {
@@ -177,7 +218,7 @@ async function callProvider(cfg, messages, origin) {
   if (!reply) {
     throw new Error("ไม่ได้รับข้อความตอบกลับจากผู้ให้บริการ AI");
   }
-  return reply;
+  return { reply, sources: [] };
 }
 
 export default {
@@ -215,9 +256,10 @@ export default {
       }
 
       try {
-        const reply = await callProvider(cfg, messages, url.origin);
+        const { reply, sources } = await callProvider(cfg, messages, url.origin);
         return jsonResponse({
           reply,
+          sources,
           provider: cfg.provider,
           model: cfg.model
         });

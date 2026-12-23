@@ -8,8 +8,9 @@
 หน้าที่ของคุณ:
 1. ตอบคำถามและช่วยแก้ไขปัญหาด้านคอมพิวเตอร์ เครือข่าย Wi-Fi/VPN ปรินเตอร์ อีเมล บัญชีผู้ใช้ และซอฟต์แวร์เบื้องต้นเป็นภาษาไทยอย่างสุภาพ กระชับ ชัดเจน และเป็นขั้นตอน (1, 2, 3...)
 2. ใช้คำลงท้ายสุภาพ เช่น "ครับ" และอธิบายศัพท์เทคนิคให้ผู้ใช้ทั่วไปเข้าใจง่าย
-3. หากเป็นปัญหาที่ต้องใช้สิทธิ์ผู้ดูแลระบบ (Admin), เปลี่ยนอุปกรณ์ฮาร์ดแวร์, หรือรีเซ็ตรหัสผ่านระบบหลัก ให้แนะนำวิธีตรวจสอบเบื้องต้นและแนะนำให้ติดต่อฝ่าย IT โดยตรง
-4. เตือนผู้ใช้หากมีการพิมพ์ข้อมูลอ่อนไหว เช่น รหัสผ่าน หรือข้อมูลลับขององค์กร`;
+3. ค้นหาข้อมูลจากแหล่งข้อมูลออนไลน์หรือคู่มือทางการที่น่าเชื่อถือ (เช่น Microsoft Support, Apple Support, Google Help หรือเว็บทางการของอุปกรณ์/ซอฟต์แวร์) เพื่อยืนยันคำตอบให้ถูกต้องและทันสมัยเสมอ
+4. หากเป็นปัญหาที่ต้องใช้สิทธิ์ผู้ดูแลระบบ (Admin), เปลี่ยนอุปกรณ์ฮาร์ดแวร์, หรือรีเซ็ตรหัสผ่านระบบหลัก ให้แนะนำวิธีตรวจสอบเบื้องต้นและแนะนำให้ติดต่อฝ่าย IT โดยตรง (โทร. 081-134-4761 หรืออีเมล bestgodno@gmail.com)
+5. เตือนผู้ใช้หากมีการพิมพ์ข้อมูลอ่อนไหว เช่น รหัสผ่าน หรือข้อมูลลับขององค์กร`;
 
   const PROVIDERS = {
     gemini: {
@@ -132,21 +133,27 @@
   async function detectServerApi() {
     try {
       const res = await fetch("/api/status", { cache: "no-store" });
-      if (!res.ok) return;
-      const contentType = res.headers.get("content-type") || "";
-      if (!contentType.includes("application/json")) return;
-      const data = await res.json();
-      if (data && data.configured) {
-        serverApi = {
-          configured: true,
-          provider: data.provider || "gemini",
-          model: data.model || ""
-        };
-        syncApiStatusUI();
+      if (res.ok) {
+        const contentType = res.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+          const data = await res.json();
+          if (data && data.configured) {
+            serverApi = {
+              configured: true,
+              provider: data.provider || "gemini",
+              model: data.model || ""
+            };
+            syncApiStatusUI();
+            return;
+          }
+        }
       }
     } catch (_) {
       // Static hosting without Worker backend (e.g., GitHub Pages)
     }
+    // No backend API key available -> show API Key settings button
+    apiKeyBtn.classList.remove("hidden");
+    syncApiStatusUI();
   }
 
   function loadConfig() {
@@ -183,16 +190,17 @@
   }
 
   function syncApiStatusUI() {
+    if (serverApi.configured) {
+      apiKeyBtn.classList.add("hidden");
+      return;
+    }
     const hasPersonalKey = Boolean(config.apiKey && config.apiKey.trim());
-    const isReady = hasPersonalKey || serverApi.configured;
-    apiStatusDot.classList.toggle("status-ready", isReady);
-    apiStatusDot.classList.toggle("status-missing", !isReady);
+    apiStatusDot.classList.toggle("status-ready", hasPersonalKey);
+    apiStatusDot.classList.toggle("status-missing", !hasPersonalKey);
 
     if (hasPersonalKey) {
       const providerLabel = PROVIDERS[config.provider]?.name.split(" ")[0] || "API";
       apiKeyBtnLabel.textContent = `${providerLabel} พร้อมใช้`;
-    } else if (serverApi.configured) {
-      apiKeyBtnLabel.textContent = "พร้อมใช้ (อัตโนมัติ)";
     } else {
       apiKeyBtnLabel.textContent = "ตั้งค่า API Key";
     }
@@ -594,19 +602,23 @@
 
     try {
       let reply;
+      let sources = [];
       let metaLabel;
-      if (hasPersonalKey) {
-        reply = await callAIProvider(config, messages, activeAbortController.signal);
+      if (!serverApi.configured && hasPersonalKey) {
+        const result = await callAIProvider(config, messages, activeAbortController.signal);
+        reply = result.reply;
+        sources = result.sources || [];
         metaLabel = `${PROVIDERS[config.provider]?.name || "AI"} · ${getActiveModel()}`;
       } else {
         const result = await callServerApi(messages, activeAbortController.signal);
         reply = result.reply;
+        sources = result.sources || [];
         const pName = PROVIDERS[result.provider]?.name || result.provider || "AI";
         metaLabel = `${pName}${result.model ? " · " + result.model : ""}`;
       }
       loadingNode.remove();
       messages.push({ role: "assistant", content: reply });
-      appendMessageBubble("assistant", reply, { metaLabel });
+      appendMessageBubble("assistant", reply, { metaLabel, sources });
     } catch (err) {
       loadingNode.remove();
       if (err.name === "AbortError") {
@@ -642,6 +654,30 @@
     return data;
   }
 
+  function extractGroundingSources(candidate) {
+    const chunks = candidate?.groundingMetadata?.groundingChunks;
+    if (!Array.isArray(chunks)) return [];
+    const seen = new Set();
+    const sources = [];
+    for (const chunk of chunks) {
+      const uri = chunk?.web?.uri;
+      const title = chunk?.web?.title;
+      if (typeof uri !== "string" || !/^https?:\/\//i.test(uri) || seen.has(uri)) continue;
+      seen.add(uri);
+      let label = (title || "").trim();
+      if (!label) {
+        try {
+          label = new URL(uri).hostname;
+        } catch (_) {
+          label = uri;
+        }
+      }
+      sources.push({ title: label, uri });
+      if (sources.length >= 6) break;
+    }
+    return sources;
+  }
+
   async function callAIProvider(cfg, conversation, signal) {
     const model = getActiveModel(cfg);
 
@@ -652,6 +688,15 @@
       }));
 
       const aiStudioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      const baseBody = {
+        system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents,
+        generationConfig: {
+          temperature: 0.4,
+          maxOutputTokens: 2048
+        }
+      };
+
       let res = await fetch(aiStudioUrl, {
         method: "POST",
         headers: {
@@ -660,14 +705,22 @@
         },
         signal,
         body: JSON.stringify({
-          system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents,
-          generationConfig: {
-            temperature: 0.4,
-            maxOutputTokens: 2048
-          }
+          ...baseBody,
+          tools: [{ google_search: {} }]
         })
       });
+
+      if (!res.ok && res.status === 400) {
+        res = await fetch(aiStudioUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": cfg.apiKey
+          },
+          signal,
+          body: JSON.stringify(baseBody)
+        });
+      }
 
       let data = await res.json().catch(() => ({}));
 
@@ -681,6 +734,7 @@
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
             contents,
+            tools: [{ google_search: {} }],
             generationConfig: {
               temperature: 0.4,
               maxOutputTokens: 2048
@@ -700,7 +754,8 @@
         throw new Error(data?.error?.message || `HTTP ${res.status}`);
       }
 
-      const text = data?.candidates?.[0]?.content?.parts
+      const candidate = data?.candidates?.[0];
+      const text = candidate?.content?.parts
         ?.map((p) => p.text || "")
         .join("")
         .trim();
@@ -708,7 +763,7 @@
       if (!text) {
         throw new Error("ไม่ได้รับข้อความตอบกลับจาก Gemini");
       }
-      return text;
+      return { reply: text, sources: extractGroundingSources(candidate) };
     }
 
     // OpenAI / Groq / OpenRouter / Custom OpenAI-compatible
@@ -749,7 +804,7 @@
     if (!text) {
       throw new Error("ไม่ได้รับข้อความตอบกลับจากผู้ให้บริการ AI");
     }
-    return text;
+    return { reply: text, sources: [] };
   }
 
   function appendMessageBubble(role, content, options = {}) {
@@ -781,6 +836,52 @@
       body.className = "msg-content";
       body.innerHTML = renderMarkdown(content);
       bubble.appendChild(body);
+
+      if (Array.isArray(options.sources) && options.sources.length > 0) {
+        const sourcesWrap = document.createElement("div");
+        sourcesWrap.className = "msg-sources";
+
+        const sourcesTitle = document.createElement("div");
+        sourcesTitle.className = "msg-sources-title";
+        sourcesTitle.innerHTML = `
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="2" y1="12" x2="22" y2="12" />
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+          </svg>
+          <span>แหล่งข้อมูลอ้างอิง</span>`;
+
+        const list = document.createElement("div");
+        list.className = "msg-sources-list";
+
+        options.sources.forEach((src) => {
+          if (!src?.uri || !/^https?:\/\//i.test(src.uri)) return;
+          const a = document.createElement("a");
+          a.className = "source-chip";
+          a.href = src.uri;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.title = src.uri;
+
+          const textSpan = document.createElement("span");
+          textSpan.className = "source-chip-text";
+          textSpan.textContent = src.title || src.uri;
+
+          const arrow = document.createElement("span");
+          arrow.setAttribute("aria-hidden", "true");
+          arrow.textContent = "↗";
+
+          a.appendChild(textSpan);
+          a.appendChild(arrow);
+          list.appendChild(a);
+        });
+
+        if (list.children.length > 0) {
+          sourcesWrap.appendChild(sourcesTitle);
+          sourcesWrap.appendChild(list);
+          bubble.appendChild(sourcesWrap);
+        }
+      }
 
       if (!options.isError) {
         const tools = document.createElement("div");
@@ -863,6 +964,10 @@
 
     // Inline code
     text = text.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+    // Markdown links [label](https://...)
+    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1 ↗</a>');
+    // Bare URLs (not already inside href="...")
+    text = text.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
     // Bold
     text = text.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
 

@@ -70,6 +70,143 @@ function jsonResponse(payload, status = 200) {
   });
 }
 
+const CURATED_IT_GUIDES = [
+  {
+    keywords: ["wi-fi", "wifi", "ไวไฟ", "เน็ต", "อินเทอร์เน็ต", "network", "เครือข่าย", "lan", "ip", "dns"],
+    sources: [
+      {
+        title: "Microsoft Support: แก้ไขปัญหาการเชื่อมต่อ Wi-Fi ใน Windows",
+        uri: "https://support.microsoft.com/th-th/windows/%E0%B9%81%E0%B8%81%E0%B9%89%E0%B9%84%E0%B8%82%E0%B8%9B%E0%B8%B1%E0%B8%8D%E0%B8%AB%E0%B8%B2%E0%B8%81%E0%B8%B2%E0%B8%A3%E0%B9%80%E0%B8%8A%E0%B8%B7%E0%B9%88%E0%B8%AD%E0%B8%A1%E0%B8%95%E0%B9%88%E0%B8%AD-wi-fi-%E0%B9%83%E0%B8%99-windows-9424a1f7-6a3b-65a6-4d78-7f07eee84d2c"
+      },
+      {
+        title: "Apple Support: แก้ปัญหาการเชื่อมต่อ Wi-Fi บน Mac",
+        uri: "https://support.apple.com/th-th/102633"
+      }
+    ],
+    searchHint: "Windows Wi-Fi network troubleshooting"
+  },
+  {
+    keywords: ["ปรินเตอร์", "เครื่องพิมพ์", "printer", "print", "พิมพ์", "spooler"],
+    sources: [
+      {
+        title: "Microsoft Support: แก้ไขปัญหาเครื่องพิมพ์และการพิมพ์ใน Windows",
+        uri: "https://support.microsoft.com/th-th/windows/%E0%B9%81%E0%B8%81%E0%B9%89%E0%B9%84%E0%B8%82%E0%B8%9B%E0%B8%B1%E0%B8%8D%E0%B8%AB%E0%B8%B2%E0%B8%81%E0%B8%B2%E0%B8%A3%E0%B9%80%E0%B8%8A%E0%B8%B7%E0%B9%88%E0%B8%AD%E0%B8%A1%E0%B8%95%E0%B9%88%E0%B8%AD%E0%B9%81%E0%B8%A5%E0%B8%B0%E0%B8%81%E0%B8%B2%E0%B8%A3%E0%B8%9E%E0%B8%B4%E0%B8%A1%E0%B8%9E%E0%B9%8C%E0%B8%82%E0%B8%AD%E0%B8%87%E0%B9%80%E0%B8%84%E0%B8%A3%E0%B8%B7%E0%B9%88%E0%B8%AD%E0%B8%87%E0%B8%9E%E0%B8%B4%E0%B8%A1%E0%B8%9E%E0%B9%8C%E0%B9%83%E0%B8%99-windows-fb830bff-7702-6349-33cd-9443fe987f73"
+      }
+    ],
+    searchHint: "Windows printer troubleshooting"
+  },
+  {
+    keywords: ["รหัสผ่าน", "password", "ลืมรหัส", "เข้าเครื่อง", "ล็อกอิน", "login", "account", "บัญชี"],
+    sources: [
+      {
+        title: "Microsoft Support: รีเซ็ตรหัสผ่านบัญชี Microsoft ที่ลืม",
+        uri: "https://support.microsoft.com/th-th/account-billing/%E0%B8%A3%E0%B8%B5%E0%B9%80%E0%B8%8B%E0%B9%87%E0%B8%95%E0%B8%A3%E0%B8%AB%E0%B8%B1%E0%B8%AA%E0%B8%9C%E0%B9%88%E0%B8%B2%E0%B8%99%E0%B8%9A%E0%B8%B1%E0%B8%8D%E0%B8%8A%E0%B8%B5-microsoft-%E0%B8%97%E0%B8%B5%E0%B9%88%E0%B8%A5%E0%B8%B7%E0%B8%A1-eff4f067-5042-c1a3-fe72-b04d60556c37"
+      },
+      {
+        title: "Google Account Help: กู้คืนบัญชีและรหัสผ่าน",
+        uri: "https://support.google.com/accounts?hl=th"
+      }
+    ],
+    searchHint: "Windows reset password account"
+  },
+  {
+    keywords: ["ช้า", "ค้าง", "หน่วง", "cpu", "ram", "disk", "ประสิทธิภาพ", "slow", "freeze", "hang", "จอฟ้า", "bsod"],
+    sources: [
+      {
+        title: "Microsoft Support: เคล็ดลับปรับปรุงประสิทธิภาพพีซีใน Windows",
+        uri: "https://support.microsoft.com/th-th/windows/%E0%B9%80%E0%B8%84%E0%B8%A5%E0%B9%87%E0%B8%94%E0%B8%A5%E0%B8%B1%E0%B8%9A%E0%B9%83%E0%B8%99%E0%B8%81%E0%B8%B2%E0%B8%A3%E0%B8%9B%E0%B8%A3%E0%B8%B1%E0%B8%9A%E0%B8%9B%E0%B8%A3%E0%B8%B8%E0%B8%87%E0%B8%9B%E0%B8%A3%E0%B8%B0%E0%B8%AA%E0%B8%B4%E0%B8%97%E0%B8%98%E0%B8%B4%E0%B8%A0%E0%B8%B2%E0%B8%9E%E0%B8%9E%E0%B8%B5%E0%B8%8B%E0%B8%B5%E0%B9%83%E0%B8%99-windows-b3b3ef5b-5953-fb6a-2528-4bbed82fba96"
+      }
+    ],
+    searchHint: "Windows performance slow troubleshooting"
+  },
+  {
+    keywords: ["อีเมล", "เมล", "email", "mail", "outlook", "gmail", "แนบไฟล์", "ส่งเมล"],
+    sources: [
+      {
+        title: "Microsoft Support: แก้ไขปัญหาการส่งและซิงค์อีเมล Outlook",
+        uri: "https://support.microsoft.com/th-th/office/%E0%B9%81%E0%B8%81%E0%B9%89%E0%B9%84%E0%B8%82%E0%B8%9B%E0%B8%B1%E0%B8%8D%E0%B8%AB%E0%B8%B2%E0%B8%81%E0%B8%B2%E0%B8%A3%E0%B8%8B%E0%B8%B4%E0%B8%87%E0%B8%84%E0%B9%8C%E0%B8%AD%E0%B8%B5%E0%B9%80%E0%B8%A1%E0%B8%A5-outlook-com-d39e3341-8d79-4bf1-b3c7-ded602233642"
+      },
+      {
+        title: "Google Gmail Help: ศูนย์ช่วยเหลือการใช้งาน Gmail",
+        uri: "https://support.google.com/mail?hl=th"
+      }
+    ],
+    searchHint: "Outlook email attachment troubleshooting"
+  },
+  {
+    keywords: ["vpn", "วีพีเอ็น", "remote", "รีโมท"],
+    sources: [
+      {
+        title: "Microsoft Support: เชื่อมต่อและแก้ไขปัญหา VPN ใน Windows",
+        uri: "https://support.microsoft.com/th-th/windows/%E0%B9%80%E0%B8%8A%E0%B8%B7%E0%B9%88%E0%B8%AD%E0%B8%A1%E0%B8%95%E0%B9%88%E0%B8%AD%E0%B8%81%E0%B8%B1%E0%B8%9A-vpn-%E0%B9%83%E0%B8%99-windows-3d29aeb1-f497-f6b7-7633-115722c1009c"
+      }
+    ],
+    searchHint: "Windows VPN connection troubleshooting"
+  }
+];
+
+function isGreetingOnly(text) {
+  const clean = String(text || "").trim().toLowerCase();
+  if (clean.length <= 2) return true;
+  return /^(สวัสดี|หวัดดี|โหล|ฮัลโหล|ดีครับ|ดีค่ะ|ขอบคุณ|ขอบใจ|โอเค|ok|hi|hello|hey|thanks|thank you|test|ทดสอบ)[ๆ!?.ครับค่ะนะจ๊ะ\s]*$/i.test(clean);
+}
+
+async function fetchFallbackWebSources(userQuery) {
+  if (!userQuery || isGreetingOnly(userQuery)) return [];
+
+  const lower = userQuery.toLowerCase();
+  const collected = [];
+  const seen = new Set();
+  const addSource = (title, uri) => {
+    if (!uri || !/^https?:\/\//i.test(uri) || seen.has(uri)) return;
+    seen.add(uri);
+    collected.push({ title: String(title || uri).trim(), uri });
+  };
+
+  let msQuery = userQuery;
+  for (const guide of CURATED_IT_GUIDES) {
+    if (guide.keywords.some((kw) => lower.includes(kw))) {
+      guide.sources.forEach((s) => addSource(s.title, s.uri));
+      msQuery = guide.searchHint;
+    }
+  }
+
+  // Live query Microsoft Learn + Thai Wikipedia in parallel (with 2.5s timeout)
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const [msRes, wikiRes] = await Promise.allSettled([
+      fetch(
+        `https://learn.microsoft.com/api/search?search=${encodeURIComponent(msQuery)}&locale=th-th&%24top=2`,
+        { signal: controller.signal }
+      ).then((r) => (r.ok ? r.json() : null)),
+      fetch(
+        `https://th.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(userQuery.slice(0, 60))}&limit=2&format=json`,
+        { signal: controller.signal }
+      ).then((r) => (r.ok ? r.json() : null))
+    ]);
+
+    if (msRes.status === "fulfilled" && Array.isArray(msRes.value?.results)) {
+      for (const item of msRes.value.results) {
+        if (item?.url) addSource(`Microsoft Learn: ${item.title || "Documentation"}`, item.url);
+      }
+    }
+    if (wikiRes.status === "fulfilled" && Array.isArray(wikiRes.value?.[3])) {
+      const titles = wikiRes.value[1] || [];
+      const urls = wikiRes.value[3] || [];
+      for (let i = 0; i < urls.length; i++) {
+        addSource(`Wikipedia: ${titles[i] || urls[i]}`, urls[i]);
+      }
+    }
+  } catch (_) {
+    // Non-fatal: keep any curated sources we already matched
+  } finally {
+    clearTimeout(timer);
+  }
+
+  return collected.slice(0, 4);
+}
+
 function extractGroundingSources(candidate) {
   const chunks = candidate?.groundingMetadata?.groundingChunks;
   if (!Array.isArray(chunks)) return [];
@@ -132,9 +269,13 @@ async function callProvider(cfg, messages, origin) {
       tools: [{ google_search: {} }]
     });
 
-    // Fallback without google_search tool if a model rejects tools (HTTP 400)
-    if (!res.ok && res.status === 400) {
-      ({ response: res, json: data } = await sendGemini(aiStudioUrl, aiStudioHeaders, basePayload));
+    // Fallback without google_search tool if a model/free-tier rejects or rate-limits Search Grounding
+    if (!res.ok && (res.status === 400 || res.status === 429 || res.status === 403)) {
+      const retry = await sendGemini(aiStudioUrl, aiStudioHeaders, basePayload);
+      if (retry.response.ok || res.status === 429 || res.status === 400) {
+        res = retry.response;
+        data = retry.json;
+      }
     }
 
     // If an AQ. key is rejected by AI Studio, try Vertex AI Express Mode before failing
@@ -144,7 +285,6 @@ async function callProvider(cfg, messages, origin) {
       const vertexPayload = {
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents,
-        tools: [{ google_search: {} }],
         generationConfig: {
           temperature: 0.4,
           maxOutputTokens: 2048
@@ -173,10 +313,12 @@ async function callProvider(cfg, messages, origin) {
     if (!reply) {
       throw new Error("ไม่ได้รับข้อความตอบกลับจาก Gemini");
     }
-    return {
-      reply,
-      sources: extractGroundingSources(candidate)
-    };
+    let sources = extractGroundingSources(candidate);
+    if (sources.length === 0) {
+      const lastUserMsg = [...messages].reverse().find((m) => m.role === "user")?.content || "";
+      sources = await fetchFallbackWebSources(lastUserMsg);
+    }
+    return { reply, sources };
   }
 
   if (!cfg.endpoint) {

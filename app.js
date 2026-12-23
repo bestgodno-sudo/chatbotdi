@@ -710,8 +710,8 @@
         })
       });
 
-      if (!res.ok && res.status === 400) {
-        res = await fetch(aiStudioUrl, {
+      if (!res.ok && (res.status === 400 || res.status === 429 || res.status === 403)) {
+        const retryRes = await fetch(aiStudioUrl, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -720,6 +720,9 @@
           signal,
           body: JSON.stringify(baseBody)
         });
+        if (retryRes.ok || res.status === 429 || res.status === 400) {
+          res = retryRes;
+        }
       }
 
       let data = await res.json().catch(() => ({}));

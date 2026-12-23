@@ -1,0 +1,203 @@
+const SYSTEM_PROMPT = `คุณคือ "IT Helpdesk Assistant" ผู้ช่วยด้านเทคโนโลยีสารสนเทศ (IT Support) ประจำองค์กร
+หน้าที่ของคุณ:
+1. ตอบคำถามและช่วยแก้ไขปัญหาด้านคอมพิวเตอร์ เครือข่าย Wi-Fi/VPN ปรินเตอร์ อีเมล บัญชีผู้ใช้ และซอฟต์แวร์เบื้องต้นเป็นภาษาไทยอย่างสุภาพ กระชับ ชัดเจน และเป็นขั้นตอน (1, 2, 3...)
+2. ใช้คำลงท้ายสุภาพ เช่น "ครับ" และอธิบายศัพท์เทคนิคให้ผู้ใช้ทั่วไปเข้าใจง่าย
+3. หากเป็นปัญหาที่ต้องใช้สิทธิ์ผู้ดูแลระบบ (Admin), เปลี่ยนอุปกรณ์ฮาร์ดแวร์, หรือรีเซ็ตรหัสผ่านระบบหลัก ให้แนะนำวิธีตรวจสอบเบื้องต้นและแนะนำให้ติดต่อฝ่าย IT โดยตรง
+4. เตือนผู้ใช้หากมีการพิมพ์ข้อมูลอ่อนไหว เช่น รหัสผ่าน หรือข้อมูลลับขององค์กร`;
+
+const DEFAULT_MODELS = {
+  gemini: "gemini-2.5-flash",
+  openai: "gpt-4o-mini",
+  groq: "llama-3.3-70b-versatile",
+  openrouter: "google/gemini-2.0-flash-001"
+};
+
+const OPENAI_ENDPOINTS = {
+  openai: "https://api.openai.com/v1/chat/completions",
+  groq: "https://api.groq.com/openai/v1/chat/completions",
+  openrouter: "https://openrouter.ai/api/v1/chat/completions"
+};
+
+function resolveServerProvider(env) {
+  const explicitProvider = (env.AI_PROVIDER || "").trim().toLowerCase();
+
+  const candidates = [
+    { provider: "gemini", key: env.GEMINI_API_KEY },
+    { provider: "openai", key: env.OPENAI_API_KEY },
+    { provider: "groq", key: env.GROQ_API_KEY },
+    { provider: "openrouter", key: env.OPENROUTER_API_KEY }
+  ];
+
+  let picked = null;
+  if (explicitProvider) {
+    picked = candidates.find((c) => c.provider === explicitProvider && c.key);
+    if (!picked && env.API_KEY) {
+      picked = { provider: explicitProvider, key: env.API_KEY };
+    }
+  }
+  if (!picked) {
+    picked = candidates.find((c) => c.key);
+  }
+  if (!picked && env.API_KEY) {
+    picked = { provider: explicitProvider || "gemini", key: env.API_KEY };
+  }
+
+  if (!picked || !picked.key) {
+    return { configured: false, provider: null, model: null, apiKey: null, endpoint: null };
+  }
+
+  const provider = picked.provider;
+  const model = (env.AI_MODEL || "").trim() || DEFAULT_MODELS[provider] || "gemini-2.5-flash";
+  const endpoint = (env.AI_ENDPOINT || "").trim() || OPENAI_ENDPOINTS[provider] || "";
+
+  return {
+    configured: true,
+    provider,
+    model,
+    apiKey: String(picked.key).trim(),
+    endpoint
+  };
+}
+
+function jsonResponse(payload, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store"
+    }
+  });
+}
+
+async function callProvider(cfg, messages, origin) {
+  if (cfg.provider === "gemini") {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+    const contents = messages.map((msg) => ({
+      role: msg.role === "assistant" ? "model" : "user",
+      parts: [{ text: String(msg.content || "") }]
+    }));
+
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents,
+        generationConfig: {
+          temperature: 0.4,
+          maxOutputTokens: 2048
+        }
+      })
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
+    }
+
+    const reply = data?.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text || "")
+      .join("")
+      .trim();
+
+    if (!reply) {
+      throw new Error("ไม่ได้รับข้อความตอบกลับจาก Gemini");
+    }
+    return reply;
+  }
+
+  if (!cfg.endpoint) {
+    throw new Error(`ยังไม่ได้ตั้งค่า AI_ENDPOINT สำหรับ provider "${cfg.provider}"`);
+  }
+
+  const headers = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${cfg.apiKey}`
+  };
+
+  if (cfg.provider === "openrouter") {
+    headers["HTTP-Referer"] = origin || "https://workers.dev";
+    headers["X-Title"] = "IT Helpdesk Assistant";
+  }
+
+  const res = await fetch(cfg.endpoint, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      model: cfg.model,
+      temperature: 0.4,
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        ...messages.map((m) => ({
+          role: m.role === "assistant" ? "assistant" : "user",
+          content: String(m.content || "")
+        }))
+      ]
+    })
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error?.message || `Provider HTTP ${res.status}`);
+  }
+
+  const reply = data?.choices?.[0]?.message?.content?.trim();
+  if (!reply) {
+    throw new Error("ไม่ได้รับข้อความตอบกลับจากผู้ให้บริการ AI");
+  }
+  return reply;
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/api/status" && request.method === "GET") {
+      const cfg = resolveServerProvider(env);
+      return jsonResponse({
+        configured: cfg.configured,
+        provider: cfg.provider,
+        model: cfg.model
+      });
+    }
+
+    if (url.pathname === "/api/chat" && request.method === "POST") {
+      const cfg = resolveServerProvider(env);
+      if (!cfg.configured) {
+        return jsonResponse(
+          { error: "ยังไม่ได้ตั้งค่า API Key บนเซิร์ฟเวอร์ (Cloudflare Secrets)" },
+          503
+        );
+      }
+
+      let body;
+      try {
+        body = await request.json();
+      } catch (_) {
+        return jsonResponse({ error: "รูปแบบข้อมูล JSON ไม่ถูกต้อง" }, 400);
+      }
+
+      const messages = Array.isArray(body?.messages) ? body.messages.slice(-20) : [];
+      if (messages.length === 0) {
+        return jsonResponse({ error: "ไม่พบข้อความคำถาม" }, 400);
+      }
+
+      try {
+        const reply = await callProvider(cfg, messages, url.origin);
+        return jsonResponse({
+          reply,
+          provider: cfg.provider,
+          model: cfg.model
+        });
+      } catch (err) {
+        return jsonResponse({ error: err.message || "เกิดข้อผิดพลาดจาก AI" }, 502);
+      }
+    }
+
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(request);
+    }
+
+    return new Response("Not Found", { status: 404 });
+  }
+};

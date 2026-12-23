@@ -116,6 +116,7 @@
 
   // App State
   let config = loadConfig();
+  let serverApi = { configured: false, provider: null, model: null };
   let messages = []; // { role: 'user' | 'assistant', content: string }
   let isGenerating = false;
   let activeAbortController = null;
@@ -126,6 +127,27 @@
   initTheme();
   syncApiStatusUI();
   bindEvents();
+  detectServerApi();
+
+  async function detectServerApi() {
+    try {
+      const res = await fetch("/api/status", { cache: "no-store" });
+      if (!res.ok) return;
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) return;
+      const data = await res.json();
+      if (data && data.configured) {
+        serverApi = {
+          configured: true,
+          provider: data.provider || "gemini",
+          model: data.model || ""
+        };
+        syncApiStatusUI();
+      }
+    } catch (_) {
+      // Static hosting without Worker backend (e.g., GitHub Pages)
+    }
+  }
 
   function loadConfig() {
     try {
@@ -161,11 +183,19 @@
   }
 
   function syncApiStatusUI() {
-    const hasKey = Boolean(config.apiKey && config.apiKey.trim());
-    apiStatusDot.classList.toggle("status-ready", hasKey);
-    apiStatusDot.classList.toggle("status-missing", !hasKey);
-    const providerLabel = PROVIDERS[config.provider]?.name.split(" ")[0] || "API";
-    apiKeyBtnLabel.textContent = hasKey ? `${providerLabel} พร้อมใช้` : "ตั้งค่า API Key";
+    const hasPersonalKey = Boolean(config.apiKey && config.apiKey.trim());
+    const isReady = hasPersonalKey || serverApi.configured;
+    apiStatusDot.classList.toggle("status-ready", isReady);
+    apiStatusDot.classList.toggle("status-missing", !isReady);
+
+    if (hasPersonalKey) {
+      const providerLabel = PROVIDERS[config.provider]?.name.split(" ")[0] || "API";
+      apiKeyBtnLabel.textContent = `${providerLabel} พร้อมใช้`;
+    } else if (serverApi.configured) {
+      apiKeyBtnLabel.textContent = "พร้อมใช้ (อัตโนมัติ)";
+    } else {
+      apiKeyBtnLabel.textContent = "ตั้งค่า API Key";
+    }
   }
 
   function initTheme() {
@@ -207,6 +237,13 @@
     customEndpointInput.value = config.customEndpoint || "";
     hideFeedback();
     updateProviderFields(config.provider, config.model);
+    if (serverApi.configured && !config.apiKey) {
+      const providerName = PROVIDERS[serverApi.provider]?.name || serverApi.provider || "AI";
+      showFeedback(
+        `ระบบมี API Key จากเซิร์ฟเวอร์พร้อมใช้งานอัตโนมัติอยู่แล้ว (${providerName}${serverApi.model ? " · " + serverApi.model : ""}) คุณสามารถใช้งานได้ทันที หรือกรอก Key ส่วนตัวด้านล่างเพื่อสลับไปใช้ Key ของคุณเอง`,
+        "success"
+      );
+    }
   }
 
   function updateProviderFields(providerKey, selectedModel) {
@@ -528,7 +565,8 @@
   async function handleSendPrompt(text) {
     if (isGenerating) return;
 
-    if (!config.apiKey || !config.apiKey.trim()) {
+    const hasPersonalKey = Boolean(config.apiKey && config.apiKey.trim());
+    if (!hasPersonalKey && !serverApi.configured) {
       pendingPromptAfterKey = text;
       populateApiModal();
       showFeedback("กรุณาใส่ API Key เพื่อเริ่มแชทกับผู้ช่วย AI (เมื่อบันทึกแล้วระบบจะส่งคำถามให้ทันที)", "error");
@@ -555,10 +593,20 @@
     activeAbortController = new AbortController();
 
     try {
-      const reply = await callAIProvider(config, messages, activeAbortController.signal);
+      let reply;
+      let metaLabel;
+      if (hasPersonalKey) {
+        reply = await callAIProvider(config, messages, activeAbortController.signal);
+        metaLabel = `${PROVIDERS[config.provider]?.name || "AI"} · ${getActiveModel()}`;
+      } else {
+        const result = await callServerApi(messages, activeAbortController.signal);
+        reply = result.reply;
+        const pName = PROVIDERS[result.provider]?.name || result.provider || "AI";
+        metaLabel = `${pName}${result.model ? " · " + result.model : ""}`;
+      }
       loadingNode.remove();
       messages.push({ role: "assistant", content: reply });
-      appendMessageBubble("assistant", reply);
+      appendMessageBubble("assistant", reply, { metaLabel });
     } catch (err) {
       loadingNode.remove();
       if (err.name === "AbortError") {
@@ -575,6 +623,23 @@
       setGeneratingState(false);
       scrollToBottom();
     }
+  }
+
+  async function callServerApi(conversation, signal) {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify({ messages: conversation })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || `HTTP ${res.status}`);
+    }
+    if (!data?.reply) {
+      throw new Error("ไม่ได้รับข้อความตอบกลับจากเซิร์ฟเวอร์");
+    }
+    return data;
   }
 
   async function callAIProvider(cfg, conversation, signal) {
@@ -693,7 +758,7 @@
         tools.className = "msg-tools";
 
         const modelTag = document.createElement("span");
-        modelTag.textContent = `${PROVIDERS[config.provider]?.name || "AI"} · ${getActiveModel()}`;
+        modelTag.textContent = options.metaLabel || `${PROVIDERS[config.provider]?.name || "AI"} · ${getActiveModel()}`;
 
         const copyBtn = document.createElement("button");
         copyBtn.type = "button";

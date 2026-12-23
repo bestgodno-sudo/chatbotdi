@@ -76,7 +76,7 @@ async function callProvider(cfg, messages, origin) {
       parts: [{ text: String(msg.content || "") }]
     }));
 
-    const aiStudioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+    const aiStudioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`;
     const aiStudioPayload = {
       system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents,
@@ -88,14 +88,20 @@ async function callProvider(cfg, messages, origin) {
 
     let res = await fetch(aiStudioUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": cfg.apiKey
+      },
       body: JSON.stringify(aiStudioPayload)
     });
 
-    // If an AQ. key is Vertex AI Express-only and rejected by AI Studio, fall back to Vertex Express
+    let data = await res.json().catch(() => ({}));
+
+    // If an AQ. key is rejected by AI Studio, try Vertex AI Express Mode before failing
     if (!res.ok && cfg.apiKey.startsWith("AQ.") && (res.status === 401 || res.status === 403)) {
+      const aiStudioErr = data?.error?.message || `AI Studio HTTP ${res.status}`;
       const vertexUrl = `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
-      res = await fetch(vertexUrl, {
+      const vRes = await fetch(vertexUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -107,9 +113,16 @@ async function callProvider(cfg, messages, origin) {
           }
         })
       });
+      const vData = await vRes.json().catch(() => ({}));
+      if (vRes.ok) {
+        res = vRes;
+        data = vData;
+      } else {
+        const vErr = vData?.error?.message || `Vertex HTTP ${vRes.status}`;
+        throw new Error(`AI Studio: ${aiStudioErr} | Vertex AI: ${vErr}`);
+      }
     }
 
-    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
     }

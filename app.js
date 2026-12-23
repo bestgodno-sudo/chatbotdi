@@ -651,10 +651,13 @@
         parts: [{ text: msg.content }]
       }));
 
-      const aiStudioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+      const aiStudioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
       let res = await fetch(aiStudioUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": cfg.apiKey
+        },
         signal,
         body: JSON.stringify({
           system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
@@ -666,9 +669,12 @@
         })
       });
 
+      let data = await res.json().catch(() => ({}));
+
       if (!res.ok && cfg.apiKey.startsWith("AQ.") && (res.status === 401 || res.status === 403)) {
+        const aiStudioErr = data?.error?.message || `AI Studio HTTP ${res.status}`;
         const vertexUrl = `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
-        res = await fetch(vertexUrl, {
+        const vRes = await fetch(vertexUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal,
@@ -681,9 +687,15 @@
             }
           })
         });
+        const vData = await vRes.json().catch(() => ({}));
+        if (vRes.ok) {
+          res = vRes;
+          data = vData;
+        } else {
+          throw new Error(`AI Studio: ${aiStudioErr} | Vertex AI: ${vData?.error?.message || vRes.status}`);
+        }
       }
 
-      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data?.error?.message || `HTTP ${res.status}`);
       }
